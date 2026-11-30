@@ -1,0 +1,51 @@
+name: Set up Hirsel
+description: Select and install a verified Hirsel toolchain
+inputs:
+  version:
+    description: Exact release, minor series, or qualified commit selector
+  channel:
+    description: Floating stable or pre channel
+  working-directory:
+    description: Directory within the checkout where project pin discovery starts
+    default: '.'
+  targets:
+    description: Comma-separated compiler target triples required by this job
+  cache:
+    description: Comma-separated archive or packages, or none
+    default: archive,packages
+  checksum:
+    description: Additional expected SHA-256 of the archive for this runner host
+  verify:
+    description: Required release signature, optionally with workflow provenance
+    default: signature
+  token:
+    description: Optional GitHub token for the provenance API
+  problem-matcher:
+    description: Annotate Hirsel compiler diagnostics in the job
+    default: 'true'
+  # The runner re-evaluates this expression for the post entry point.
+  job-status:
+    description: GitHub job status for internal use; do not set this input
+    default: ${{ job.status }}
+outputs:
+  version:
+    description: Exact selected version without v
+  commit:
+    description: Full source commit from the release record
+  host:
+    description: Native compiler host triple
+  root:
+    description: Physical installed product directory for this job
+  bin:
+    description: Absolute path to the public launcher executable
+  record-sha256:
+    description: Portable release record payload digest
+  archive-sha256:
+    description: Selected host archive digest
+  cache-hit:
+    description: true if setup reused a verified installed tree or restored archive
+runs:
+  using: node24
+  main: dist/main/index.js
+  post: dist/post/index.js
+  post-if: always()

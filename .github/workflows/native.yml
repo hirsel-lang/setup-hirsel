@@ -1,0 +1,261 @@
+name: Native qualification
+on:
+  workflow_dispatch:
+    inputs:
+      hirsel-commit:
+        description: Full Hirsel main commit containing the qualification launcher and compiler
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cold:
+    name: Native cold (${{ matrix.host }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            host: x86_64-unknown-linux-gnu
+          - runner: macos-26
+            host: aarch64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      FIXTURE_HOST: ${{ matrix.host }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Require an immutable source revision
+        env:
+          FIXTURE_REV: ${{ inputs.hirsel-commit }}
+        run: '[[ "$FIXTURE_REV" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: hirsel-lang/hirsel
+          ref: ${{ inputs.hirsel-commit }}
+          path: hirsel-source
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24.18.0
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Build the native qualification launcher and compiler
+        working-directory: hirsel-source
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            tools/ci/mac_assert.sh
+            read -r deployment_env floor <<< "$(python3 tools/buck2/apple_records.py macos deployment_env floor)"
+            export "$deployment_env=$floor"
+            echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install --no-self-update
+          cargo fetch --locked
+          python3 tools/buck2/bootstrap_config_exporter.py --projections
+          python3 tools/buck2/bootstrap_llvm.py
+          llvm="$PWD/tools/buck2/toolchains/llvm-files"
+          export LLVM_SYS_231_PREFIX="$llvm"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            printf -- '-isysroot\n%s\n' "$(xcrun --sdk macosx --show-sdk-path)" > "$llvm/bin/clang.cfg"
+            export RUSTFLAGS="-C link-arg=-Wl,-rpath,$llvm/lib"
+          else
+            echo "LD_LIBRARY_PATH=$llvm/lib" >> "$GITHUB_ENV"
+          fi
+          cargo build --locked -j 4 --profile checked -p hirsel-distribution --bin hirsel-release --example fault-worker
+          cargo build --locked -j 4 --profile checked -p hirsel-cli --bin hirsel
+      - name: Prepare the signed fixture and check repeatable bundling
+        shell: bash
+        run: |
+          fixture="$RUNNER_TEMP/fixture"
+          python3 test/fixture.py "$fixture" "$FIXTURE_HOST" --source hirsel-source \
+            --signer hirsel-source/target/checked/hirsel-release \
+            --launcher hirsel-source/target/checked/examples/fault-worker \
+            --run "$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+          echo "HIRSEL_QUALIFICATION_DIR=$(cd "$fixture" && pwd -P)" >> "$GITHUB_ENV"
+          cp -R "$fixture/projects" .fixture-projects
+          npm run build -- "$fixture/launcher-assets.json" --fixture
+          cp -R dist "$RUNNER_TEMP/first-dist"
+          npm run build -- "$fixture/launcher-assets.json" --fixture
+          diff -r "$RUNNER_TEMP/first-dist" dist
+          tar -cf "$RUNNER_TEMP/fixture.tar" -C "$fixture" .
+      - name: Cold archive and monorepo pin
+        id: pinned
+        uses: ./
+        with:
+          working-directory: .fixture-projects/pinned
+          targets: ${{ matrix.host }}
+          cache: archive
+      - run: node test/assert-selection.mjs 1.0.0 false
+        env:
+          SETUP_OUTPUTS: ${{ toJSON(steps.pinned.outputs) }}
+      - name: Real diagnostic from the nested project
+        working-directory: .fixture-projects/pinned
+        shell: bash
+        run: |
+          # A relative diagnostic would annotate this duplicate in the repo root.
+          mkdir -p "$GITHUB_WORKSPACE/src"
+          cp src/main.hirsel "$GITHUB_WORKSPACE/src/main.hirsel"
+          printf 'pub fn sample() -> u64 {\n    unknown_setup_qualification_symbol\n}\n' > src/main.hirsel
+          compiler="$GITHUB_WORKSPACE/hirsel-source/target/checked/hirsel"
+          libraries="$GITHUB_WORKSPACE/hirsel-source/core"
+          if "$compiler" check --libraries "$libraries" > "$RUNNER_TEMP/diagnostic.txt" 2>&1; then
+            echo 'Expected the compiler to refuse the undefined name.' >&2
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/diagnostic.txt"
+          grep -qF "$(pwd -P)/src/main.hirsel:2:" "$RUNNER_TEMP/diagnostic.txt"
+      - name: Override the same pin in a second setup call
+        id: explicit
+        uses: ./
+        with:
+          version: 1.1.0-rc.10
+          working-directory: .fixture-projects/pinned
+          cache: none
+      - run: node test/assert-selection.mjs 1.1.0-rc.10 false
+        env:
+          SETUP_OUTPUTS: ${{ toJSON(steps.explicit.outputs) }}
+          PREVIOUS_ROOT: ${{ steps.pinned.outputs.root }}
+      - name: Offline catalog and archive from an empty home
+        id: offline
+        uses: ./
+        env:
+          HIRSEL_OFFLINE: '1'
+          HIRSEL_ACTIONS_CATALOG_PRESEED: ${{ env.HIRSEL_QUALIFICATION_DIR }}/catalog
+          HIRSEL_ACTIONS_ARCHIVE_PRESEED: ${{ env.HIRSEL_QUALIFICATION_DIR }}/assets/hirsel-v1.0.0-${{ matrix.host }}.tar.gz
+        with:
+          working-directory: .fixture-projects/pinned
+          cache: archive
+      - run: node test/assert-selection.mjs 1.0.0 false
+        env:
+          SETUP_OUTPUTS: ${{ toJSON(steps.offline.outputs) }}
+          HIRSEL_OFFLINE: '1'
+      - name: Refuse a missing project pin instead of inheriting the job's selection
+        id: missing
+        uses: ./
+        continue-on-error: true
+        with:
+          working-directory: .fixture-projects/unpinned
+          cache: none
+      - name: Refuse an invalid signature for the same record identity
+        id: signature
+        uses: ./
+        continue-on-error: true
+        env:
+          HIRSEL_OFFLINE: '1'
+          HIRSEL_ACTIONS_CATALOG_PRESEED: ${{ env.HIRSEL_QUALIFICATION_DIR }}/bad-catalog
+          HIRSEL_ACTIONS_ARCHIVE_PRESEED: ${{ env.HIRSEL_QUALIFICATION_DIR }}/assets/hirsel-v1.0.0-${{ matrix.host }}.tar.gz
+        with:
+          working-directory: .fixture-projects/bad-signature
+          cache: none
+      - name: Require the setup refusals before any toolchain output
+        env:
+          MISSING: ${{ steps.missing.outcome }}
+          SIGNATURE: ${{ steps.signature.outcome }}
+          MISSING_ROOT: ${{ steps.missing.outputs.root }}
+          SIGNATURE_ROOT: ${{ steps.signature.outputs.root }}
+        run: '[[ "$MISSING" == failure && "$SIGNATURE" == failure && -z "$MISSING_ROOT$SIGNATURE_ROOT" ]]'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: fixture-${{ matrix.host }}
+          path: ${{ runner.temp }}/fixture.tar
+          if-no-files-found: error
+          retention-days: 1
+  warm:
+    name: Native warm (${{ matrix.host }})
+    needs: cold
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            host: x86_64-unknown-linux-gnu
+          - runner: macos-26
+            host: aarch64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    env:
+      FIXTURE_HOST: ${{ matrix.host }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24.18.0
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: fixture-${{ matrix.host }}
+          path: ${{ runner.temp }}
+      - name: Stage the same fixture on a fresh runner without the origin archive
+        shell: bash
+        run: |
+          fixture="$RUNNER_TEMP/fixture"
+          mkdir "$fixture"
+          tar -xf "$RUNNER_TEMP/fixture.tar" -C "$fixture"
+          python3 test/fixture.py "$fixture" "$FIXTURE_HOST"
+          echo "HIRSEL_QUALIFICATION_DIR=$(cd "$fixture" && pwd -P)" >> "$GITHUB_ENV"
+          cp -R "$fixture/projects" .fixture-projects
+          mv "$fixture/assets/hirsel-v1.0.0-$FIXTURE_HOST.tar.gz" "$RUNNER_TEMP/cold-origin.tar.gz"
+          npm run build -- "$fixture/launcher-assets.json" --fixture
+      - name: Restore and independently verify the cached archive
+        id: warm
+        uses: ./
+        with:
+          working-directory: .fixture-projects/pinned
+          cache: archive
+      - run: node test/assert-selection.mjs 1.0.0 true
+        env:
+          SETUP_OUTPUTS: ${{ toJSON(steps.warm.outputs) }}
+      - name: Reject a wrong checksum even when the matching cache entry exists
+        id: checksum
+        uses: ./
+        continue-on-error: true
+        with:
+          working-directory: .fixture-projects/pinned
+          cache: archive
+          checksum: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - name: Require checksum refusal before toolchain export
+        env:
+          CHECKSUM: ${{ steps.checksum.outcome }}
+          CHECKSUM_ROOT: ${{ steps.checksum.outputs.root }}
+        run: '[[ "$CHECKSUM" == failure && -z "$CHECKSUM_ROOT" ]]'
+      - name: Restore the native fixture's origin archive
+        run: mv "$RUNNER_TEMP/cold-origin.tar.gz" "$HIRSEL_QUALIFICATION_DIR/assets/hirsel-v1.0.0-$FIXTURE_HOST.tar.gz"
+      - name: Cache none must miss an available cache entry
+        id: none
+        uses: ./
+        with:
+          working-directory: .fixture-projects/pinned
+          cache: none
+          problem-matcher: 'false'
+      - run: node test/assert-selection.mjs 1.0.0 false
+        env:
+          SETUP_OUTPUTS: ${{ toJSON(steps.none.outputs) }}
+  annotations:
+    name: Verify GitHub annotation coordinates
+    needs: cold
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      checks: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          for host in x86_64-unknown-linux-gnu aarch64-apple-darwin; do
+            check=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+              --jq ".jobs[] | select(.name == \"Native cold ($host)\") | .check_run_url")
+            test -n "$check"
+            gh api "${check#https://api.github.com/}/annotations" --paginate | jq -es '
+              add | map(select(.message | contains("unknown_setup_qualification_symbol"))) |
+              any(.path == ".fixture-projects/pinned/src/main.hirsel" and .start_line == 2) and
+              all(.path != "src/main.hirsel")'
+          done
