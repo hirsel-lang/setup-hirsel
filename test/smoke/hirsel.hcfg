@@ -1,5 +1,5 @@
 pkg_v1.Package(
-    name: "github.com/hirsel-lang/setup-hirsel",
+    name: "github.com/hirsel-lang/setup_hirsel",
     version: "1.0.0",
     min_hirsel: "0.4.4",
     charge: ChargeV1,
