@@ -2,7 +2,7 @@
 
 Installs a verified Hirsel toolchain on GitHub Actions.
 
-**Status:** `v1` is pending the production launcher pins and a cold-run qualification of `v0.4.3-pre` on Linux x64 and macOS arm64.
+**Status:** `v1` is pending the production launcher pins and a cold-run qualification of `v0.4.4-pre` on Linux x64 and macOS arm64.
 
 ```yaml
 on: [push, pull_request]
@@ -71,4 +71,4 @@ Ordinary pull requests can reuse public release archives, but this Action does n
 
 The Node 24 bundles are built with `npm ci --ignore-scripts` and `npm run build`. For a release, generate `launcher-assets.json` using `scripts/pin-launchers.mjs` and `hirsel-release inspect-record` against the qualified release's trust root, authorization and signed release record. The production build refuses a table that does not cover both supported hosts.
 
-Native qualification runs the same adapter with a fixture trust root and the compiler built from pinned Hirsel source. It exercises cold setup, a locked test, archive and package cache restoration, and diagnostic annotations on both hosts. The released toolchain self-test uses the committed production launcher table. It adds the publish dry-run once the signed `v0.4.4-pre` record appears. Commit only the production launcher table and its generated `dist/` bundles.
+Native qualification runs the same adapter with a fixture trust root and the compiler built from pinned Hirsel source. It exercises cold setup, a locked test, archive and package cache restoration, and diagnostic annotations on both hosts. The released toolchain self-test requires the committed production launcher table and the signed `v0.4.4-pre` record. Its publish dry-run runs in a separate job with GitHub job identity. Commit only the production launcher table and its generated `dist/` bundles.

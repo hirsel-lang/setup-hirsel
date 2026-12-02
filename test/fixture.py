@@ -94,7 +94,7 @@ def generate(source, signer, launcher, compiler, output, host, run):
         (catalog / "tags" / f"{tag}.json").write_bytes(envelope)
         (catalog / "records" / f"{record}.json").write_bytes(envelope)
         path = output / "projects" / name / "hirsel.hcfg"
-        path.write_text(f'pkg_v1.Package(name: "example", version: "1.0.0", charge: ChargeV1, '
+        path.write_text(f'pkg_v1.Package(name: "example", version: "1.0.0", min_hirsel: "0.4.4", charge: ChargeV1, '
                         'sources: [("src/main.hirsel", "main")], dependencies: [], '
                         f'toolchain: Some(ToolchainPin(request: "{version}", release: "{version}", '
                         f'record_sha256: "{record}")))\n', encoding="utf-8")
@@ -111,7 +111,7 @@ def generate(source, signer, launcher, compiler, output, host, run):
             write_json(directory / "records" / f"{record}.json", bad)
             (output / "projects/bad-signature/hirsel.hcfg").write_bytes(path.read_bytes())
     (output / "projects/unpinned/hirsel.hcfg").write_text(
-        'pkg_v1.Package(name: "example", version: "1.0.0", charge: ChargeV1, '
+        'pkg_v1.Package(name: "example", version: "1.0.0", min_hirsel: "0.4.4", charge: ChargeV1, '
         'sources: [("src/main.hirsel", "main")], dependencies: [])\n', encoding="utf-8")
     for name in ("pinned", "explicit", "unpinned", "bad-signature"):
         (output / "projects" / name / "src/main.hirsel").write_text(
