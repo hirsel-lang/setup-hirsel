@@ -62,6 +62,8 @@ jobs:
           export RUSTFLAGS="-C link-arg=-Wl,-rpath,$llvm/lib"
           cargo build --locked -j 4 --profile checked -p hirsel-distribution -p hirsel-cli \
             --bin hirsel-release --example fault-worker --bin hirsel
+          cargo rustc --locked --profile checked -p hirsel-core-rt --lib --features standalone \
+            --crate-type staticlib -- -C relocation-model=pic
       - name: Prepare the signed fixture and check repeatable bundling
         shell: bash
         run: |
@@ -95,7 +97,10 @@ jobs:
       - name: Run the locked smoke test through the installed launcher
         working-directory: .fixture-projects/pinned
         run: |
-          hirsel test --locked --backend eval --libraries "$GITHUB_WORKSPACE/hirsel-source/core"
+          source_dir="$GITHUB_WORKSPACE/hirsel-source"
+          hirsel test --locked --backend eval --libraries "$source_dir/core" \
+            --cc "$source_dir/tools/buck2/toolchains/llvm-files/bin/clang" \
+            --runtime "$source_dir/target/checked/libhirsel_core_rt.a"
           cmp hirsel.lock "$HIRSEL_QUALIFICATION_DIR/projects/pinned/hirsel.lock"
       - name: Real diagnostic from the nested project
         working-directory: .fixture-projects/pinned
