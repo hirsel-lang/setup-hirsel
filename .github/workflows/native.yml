@@ -116,7 +116,15 @@ jobs:
             exit 1
           fi
           cat "$RUNNER_TEMP/diagnostic.txt"
-          grep -qF "$(pwd -P)/src/main.hirsel:2:" "$RUNNER_TEMP/diagnostic.txt"
+          python3 - "$RUNNER_TEMP/diagnostic.txt" <<'PYTHON'
+          from pathlib import Path
+          import re
+          import sys
+
+          diagnostic = Path(sys.argv[1]).read_text()
+          match = re.search(r"^(/.+):2:5-39: LANG-7 name `unknown_setup_qualification_symbol`", diagnostic, re.M)
+          assert match and Path(match[1]).resolve(strict=True) == Path("src/main.hirsel").resolve(strict=True), diagnostic
+          PYTHON
           cp "$HIRSEL_QUALIFICATION_DIR/projects/pinned/src/main.hirsel" src/main.hirsel
       - name: Override the same pin in a second setup call
         id: explicit
