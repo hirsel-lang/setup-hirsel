@@ -1,0 +1,9 @@
+pub fn double(n: u64) -> u64 {
+    n + n
+}
+
+@test
+fn doubles_value() -> Result[(), ()] {
+    assert(double(21) == 42)
+    Ok(())
+}

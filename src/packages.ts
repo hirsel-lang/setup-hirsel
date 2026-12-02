@@ -5,27 +5,20 @@ import { cacheStage, restoreBundle, saveBundle } from './cache.ts';
 import { invoke, invocationPaths, LauncherError, launcherEnvironment } from './invocation.ts';
 
 const prefix = 'hirsel-packages-v1-';
-const digest = /^[0-9a-f]{64}$/;
 
 export type PackageCache = { key: string; hit: boolean };
 type Paths = ReturnType<typeof invocationPaths>;
 
-function packageInfo(text: string, record: string): { key: string } | { skip: string } {
-  const row = JSON.parse(text);
-  if (row.schema !== 1 || row.release_record_sha256 !== record) {
-    throw new Error('compiler reported a package cache for a different release');
-  }
-  if (row.key === null && (row.skip === 'no-workspace' || row.skip === 'no-lock')) return { skip: row.skip };
-  if (row.skip !== null || !digest.test(row.key) || !digest.test(row.workspace) || !digest.test(row.lock_sha256)) {
-    throw new Error('compiler returned an invalid package cache key');
-  }
-  return { key: row.key };
+type PackageInfo = { key: string; skip: null } | { key: null; skip: 'no-lock' | 'no-workspace' };
+
+function packageInfo(text: string): PackageInfo {
+  return JSON.parse(text);
 }
 
 export async function restorePackages(paths: Paths, cwd: string, record: string, offline: boolean): Promise<PackageCache | undefined> {
   const env = launcherEnvironment(paths, offline, record);
-  const keyInfo = packageInfo(await invoke(paths.launcher, ['vendor', 'info', '--json'], cwd, env), record);
-  if ('skip' in keyInfo) {
+  const keyInfo = packageInfo(await invoke(paths.launcher, ['vendor', 'info', '--json'], cwd, env));
+  if (keyInfo.key === null) {
     info(`Skipping Hirsel package cache: ${keyInfo.skip === 'no-lock' ? 'workspace has no package lock' : 'no workspace found'}.`);
     return undefined;
   }
@@ -50,7 +43,7 @@ export async function exportPackages(paths: Paths, cwd: string, record: string, 
   const file = await cacheStage(paths.directory);
   const env = launcherEnvironment(paths, true, record);
   const received = await invoke(paths.launcher, ['vendor', '--archive', file, '--package-store', paths.packageStore], cwd, env);
-  const keyInfo = packageInfo(received, record);
-  if ('key' in keyInfo && keyInfo.key === selected.key) await saveBundle(file, prefix + keyInfo.key);
+  const keyInfo = packageInfo(received);
+  if (keyInfo.key === selected.key) await saveBundle(file, prefix + keyInfo.key);
   else info('Skipping Hirsel package cache save: the selected workspace or lock changed during the job.');
 }

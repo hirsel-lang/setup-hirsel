@@ -1,0 +1,80 @@
+name: Released toolchain self-test
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '25 6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: self-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    outputs:
+      bootstrap: ${{ steps.release.outputs.bootstrap }}
+      publish: ${{ steps.release.outputs.publish }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check release prerequisites
+        id: release
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' https://hirsel.ai/releases/v2/tags/v0.4.4-pre.json)
+          case "$status" in
+            200) echo 'publish=true' >> "$GITHUB_OUTPUT" ;;
+            404) echo '::notice::Publish dry-run awaits the signed v0.4.4-pre record.' ;;
+            *) echo "Unexpected status from Hirsel release catalog: $status"; exit 1 ;;
+          esac
+          if [[ -f launcher-assets.json ]]; then
+            echo 'bootstrap=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::Released toolchain tests await the production launcher pins.'
+          fi
+  self-test:
+    needs: release
+    if: needs.release.outputs.bootstrap == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install v0.4.3-pre from a cold runner
+        id: setup
+        uses: ./
+        with:
+          version: v0.4.3-pre
+          cache: none
+      - name: Test the fixture with its lock
+        working-directory: test/smoke
+        env:
+          CACHE_HIT: ${{ steps.setup.outputs.cache-hit }}
+        run: |
+          test "$CACHE_HIT" = false
+          hirsel lock
+          cp hirsel.lock "$RUNNER_TEMP/fixture.lock"
+          hirsel test --locked
+          cmp hirsel.lock "$RUNNER_TEMP/fixture.lock"
+      - name: Install the release with the public publish command
+        if: needs.release.outputs.publish == 'true'
+        uses: ./
+        with:
+          version: v0.4.4-pre
+          cache: none
+      - name: Plan publication with GitHub job identity
+        if: needs.release.outputs.publish == 'true'
+        working-directory: test/smoke
+        run: |
+          : "${ACTIONS_ID_TOKEN_REQUEST_URL:?}" "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?}"
+          hirsel publish --json --dry-run </dev/null | jq -e '.ok == true'

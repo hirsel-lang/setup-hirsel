@@ -2,7 +2,7 @@
 
 Installs a verified Hirsel toolchain on GitHub Actions.
 
-**Status:** `main` is unreleased and not ready for use. The native Linux x64 and macOS arm64 matrix is waiting on Compiler lanes 6209 (absolute diagnostic paths), 6210 (launcher setup commands and fixture), and 6211 (package cache archives). The `v1` tag and production launcher digests are not available yet.
+**Status:** `v1` is pending the production launcher pins and a cold-run qualification of `v0.4.3-pre` on Linux x64 and macOS arm64.
 
 ```yaml
 on: [push, pull_request]
@@ -35,6 +35,20 @@ Outputs: `version` (without `v`), `commit`, `host`, `root` (the physical product
 
 Supported runners are Linux x64 with GNU libc and macOS arm64. Unsupported hosts fail before downloading a toolchain.
 
+## Publish from CI
+
+Publishing requires Hirsel `v0.4.4-pre` or later. Commit a compatible toolchain pin before using the GitHub or Forgejo template. Restrict the registry publisher grant to the workflow and package names you intend to publish.
+
+| Forge | Template in this repository | Path in the publishing repository |
+| --- | --- | --- |
+| GitHub | `templates/github-publish.yml` | `.github/workflows/hirsel-publish.yml` |
+| GitLab | `templates/gitlab-publish.yml` | `.gitlab-ci.yml` |
+| Forgejo | `templates/forgejo-publish.yml` | `.forgejo/workflows/hirsel-publish.yml` |
+
+GitHub Actions needs `id-token: write` and a publisher grant for the repository ID, workflow path, and environment (`release` by default). The compiler obtains an OIDC token for the publish intent. The workflow needs no repository secret.
+
+GitLab sets the audience through `HIRSEL_ID_TOKEN`. Use the same environment in the GitLab job and the registry grant. The Forgejo template uses a publisher key in `HIRSEL_SIGNING_KEY` and requires an x64 Linux runner with Node 24.
+
 ### Offline setup
 
 Set `HIRSEL_OFFLINE: '1'` and give the setup step three absolute paths:
@@ -57,4 +71,4 @@ Ordinary pull requests can reuse public release archives, but this Action does n
 
 The Node 24 bundles are built with `npm ci --ignore-scripts` and `npm run build`. For a release, generate `launcher-assets.json` using `scripts/pin-launchers.mjs` and `hirsel-release inspect-record` against the qualified release's trust root, authorization and signed release record. The production build refuses a table that does not cover both supported hosts.
 
-Native qualification runs the same adapter with a separate launcher table built from the pinned Hirsel source. The fixture-only binary enters the real launcher with a local catalog and a fixture trust root. Never commit that table or promote a fixture bundle to a release.
+Native qualification runs the same adapter with a fixture trust root and the compiler built from pinned Hirsel source. It exercises cold setup, a locked test, archive and package cache restoration, and diagnostic annotations on both hosts. The released toolchain self-test uses the committed production launcher table. It adds the publish dry-run once the signed `v0.4.4-pre` record appears. Commit only the production launcher table and its generated `dist/` bundles.

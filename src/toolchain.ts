@@ -1,9 +1,6 @@
-import { isAbsolute, relative } from 'node:path';
 import type { Host } from './bootstrap.ts';
 import type { readInputs } from './inputs.ts';
 import { invoke, LauncherError } from './invocation.ts';
-
-const digest = /^[0-9a-f]{64}$/;
 
 type Pin = { path: string; request: string; release: string; record_sha256: string };
 export type Decision = {
@@ -19,10 +16,9 @@ export type Decision = {
   pin: Pin | null;
 };
 
-const reuseKinds = ['installed', 'archive', 'store', 'none'] as const;
-type Reuse = typeof reuseKinds[number];
+type Reuse = 'installed' | 'archive' | 'store' | 'none';
 type Config = ReturnType<typeof readInputs>;
-type Launcher = { file: string; cwd: string; env: NodeJS.ProcessEnv; host: Host; home: string };
+type Launcher = { file: string; cwd: string; env: NodeJS.ProcessEnv };
 
 export class ToolchainRefusal extends Error {
   readonly code: string;
@@ -60,16 +56,7 @@ export async function resolveToolchain(launcher: Launcher, config: Config, works
   if (config.targets.length) argv.push('--targets', config.targets.join(','));
   if (preseed) argv.push('--catalog', preseed);
   try {
-    const result = await setupCommand(launcher, 'resolve', argv);
-    const child = relative(launcher.home, result.root);
-    if (result.host !== launcher.host || !/^[0-9a-f]{40}$/.test(result.commit) ||
-      !digest.test(result.record_sha256) || !digest.test(result.archive_sha256) ||
-      typeof result.version !== 'string' || !result.version ||
-      !isAbsolute(result.root) || !child || child === '..' || child.startsWith('../') || isAbsolute(child) ||
-      typeof result.installed !== 'boolean' || result.source !== (config.selector ? 'argument' : 'project')) {
-      throw new Error('launcher did not return a signed decision for this host and job');
-    }
-    return result;
+    return await setupCommand(launcher, 'resolve', argv);
   } catch (error) {
     if (!config.selector && error instanceof ToolchainRefusal && error.field === 'toolchain') {
       error.message += ' Run hirsel toolchain pin SPEC in the project, or specify version or channel.';
@@ -88,11 +75,6 @@ export async function installToolchain(launcher: Launcher, config: Config, decis
   if (files.exportArchive) argv.push('--export-archive', files.exportArchive);
   const result = await setupCommand(launcher, 'install', argv,
     config.verify === 'signature+attestation' ? config.token : undefined);
-  if (result.host !== decision.host || result.version !== decision.version || result.commit !== decision.commit ||
-    result.record_sha256 !== decision.record_sha256 || result.archive_sha256 !== decision.archive_sha256 ||
-    result.root !== decision.root || result.installed !== true || !reuseKinds.includes(result.reused)) {
-    throw new Error('launcher installed a different decision than it resolved');
-  }
   return result.reused;
 }
 

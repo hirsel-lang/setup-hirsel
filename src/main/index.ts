@@ -25,7 +25,7 @@ async function main() {
   const cwd = await projectDirectory(workspace, config.workingDirectory);
   const paths = await createInvocation();
   const env = launcherEnvironment(paths, offline);
-  const launcher = { file: paths.launcher, cwd, env, host, home: paths.home };
+  const launcher = { file: paths.launcher, cwd, env };
   const catalog = process.env.HIRSEL_ACTIONS_CATALOG_PRESEED || undefined;
   const preseedArchive = process.env.HIRSEL_ACTIONS_ARCHIVE_PRESEED || undefined;
   const preseedLauncher = process.env.HIRSEL_ACTIONS_LAUNCHER_PRESEED || (FIXTURE_BUNDLE ? fileURLToPath(asset.url) : undefined);

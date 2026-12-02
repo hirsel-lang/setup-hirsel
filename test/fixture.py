@@ -19,9 +19,17 @@ def write_json(path, value):
     path.write_text(json.dumps(value, separators=(",", ":")) + "\n", encoding="utf-8")
 
 
-def generate(source, signer, launcher, output, host, run):
+def generate(source, signer, launcher, compiler, output, host, run):
     sys.path.insert(0, str(source / "tools/toolchain-dist/fixtures"))
-    from synthetic_releases import write_release
+    import synthetic_releases as fixture
+
+    # Keep the distribution fixture's fake version probes. Every compiler
+    # operation under qualification runs the real compiler inside the archive.
+    marker = 'elif sys.argv[1:2] in (["serve"], ["build"])'
+    replacement = 'elif sys.argv[1:2] in (["check"], ["lock"], ["test"], ["vendor"])'
+    if fixture.COMPILER.count(marker) != 1:
+        raise ValueError("the upstream fixture compiler delegation changed")
+    fixture.COMPILER = fixture.COMPILER.replace(marker, replacement)
 
     catalog = output / "catalog"
     assets = output / "assets"
@@ -32,7 +40,7 @@ def generate(source, signer, launcher, output, host, run):
     write_assets_table(output, host)
     payload = output / "payload.json"
 
-    def run_marker(archive):
+    def qualify(archive):
         # For a real Actions cache, cold must be cold even after a workflow rerun.
         data = run.encode()
         member = tarfile.TarInfo("qualification-run.txt")
@@ -63,7 +71,12 @@ def generate(source, signer, launcher, output, host, run):
     for name in ("pinned", "explicit", "unpinned", "bad-signature"):
         (output / "projects" / name / "src").mkdir(parents=True)
     for version, name in zip(VERSIONS, ("pinned", "explicit"), strict=True):
-        sums = write_release(assets, version, targets=(host,), extra=run_marker)
+        def contents(archive):
+            qualify(archive)
+            if name == "pinned":
+                archive.add(compiler, arcname="native/hirsel")
+
+        sums = fixture.write_release(assets, version, targets=(host,), extra=contents)
         tag = "v" + version
         archive = assets / f"hirsel-{tag}-{host}.tar.gz"
         digest = sha256(archive.read_bytes()).hexdigest()
@@ -120,12 +133,14 @@ if __name__ == "__main__":
     parser.add_argument("--source", type=Path)
     parser.add_argument("--signer", type=Path)
     parser.add_argument("--launcher", type=Path)
+    parser.add_argument("--compiler", type=Path)
     parser.add_argument("--run")
     args = parser.parse_args()
     output = args.output.resolve()
-    if args.source and args.signer and args.launcher and args.run:
-        generate(args.source.resolve(), args.signer.resolve(), args.launcher.resolve(), output, args.host, args.run)
-    elif not (args.source or args.signer or args.launcher or args.run):
+    if args.source and args.signer and args.launcher and args.compiler and args.run:
+        generate(args.source.resolve(), args.signer.resolve(), args.launcher.resolve(),
+                 args.compiler.resolve(), output, args.host, args.run)
+    elif not (args.source or args.signer or args.launcher or args.compiler or args.run):
         write_assets_table(output, args.host)
     else:
-        parser.error("provide all four generation options or none to rebase the local launcher table")
+        parser.error("provide all five generation options or none to rebase the local launcher table")
