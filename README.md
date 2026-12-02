@@ -45,7 +45,14 @@ Publishing requires Hirsel `v0.4.4-pre` or later. Commit a compatible toolchain 
 | GitLab | `templates/gitlab-publish.yml` | `.gitlab-ci.yml` |
 | Forgejo | `templates/forgejo-publish.yml` | `.forgejo/workflows/hirsel-publish.yml` |
 
-GitHub Actions needs `id-token: write` and a publisher grant for the repository ID, workflow path, and environment (`release` by default). The compiler obtains an OIDC token for the publish intent. The workflow needs no repository secret.
+Use `hirsel-lang/setup-hirsel/publish@v1` after checkout. The calling job needs `id-token: write` and a publisher grant for its repository ID, workflow path, and environment (`release` in the template). The action installs the toolchain selected by the project pin. Hirsel obtains the OIDC token for each signed intent and the action writes the JSON receipt or refusal to the job summary.
+
+| Publish input | Meaning |
+| --- | --- |
+| `working-directory` | Package directory relative to the checkout. Defaults to `.`. |
+| `dry-run` | Set to `true` to print the plan without signing or publishing. |
+| `route` | Optional checkout-relative path to a Hirsel user config containing registry trust pins. Hirsel selects the route by package scope. |
+| `workspace` | Set to `true` to publish all workspace members in dependency order. |
 
 GitLab sets the audience through `HIRSEL_ID_TOKEN`. Use the same environment in the GitLab job and the registry grant. The Forgejo template uses a publisher key in `HIRSEL_SIGNING_KEY` and requires an x64 Linux runner with Node 24.
 

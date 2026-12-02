@@ -1,0 +1,32 @@
+name: Publish Hirsel packages
+description: Install Hirsel and publish packages using the GitHub Actions job identity
+inputs:
+  working-directory:
+    description: Package or workspace directory within the checkout
+    default: '.'
+  dry-run:
+    description: Plan the publication without signing or publishing
+    default: 'false'
+  route:
+    description: Path relative to the checkout to a Hirsel user config with registry trust pins
+    default: ''
+  workspace:
+    description: Publish all workspace members in dependency order
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Set up Hirsel
+      id: setup
+      uses: '$/'
+      with:
+        working-directory: ${{ inputs.working-directory }}
+    - name: Publish with GitHub job identity
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        HIRSEL_PUBLISH_BIN: ${{ steps.setup.outputs.bin }}
+        HIRSEL_PUBLISH_DRY_RUN: ${{ inputs.dry-run }}
+        HIRSEL_PUBLISH_ROUTE: ${{ inputs.route }}
+        HIRSEL_PUBLISH_WORKSPACE: ${{ inputs.workspace }}
+      run: bash "$GITHUB_ACTION_PATH/publish.sh"
