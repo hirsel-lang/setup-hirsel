@@ -5,4 +5,5 @@ pkg_v1.Package(
     charge: ChargeV1,
     sources: [("src/smoke.hirsel", "smoke")],
     dependencies: [],
+    tests: Some(Tests(sources: [], root_limit: Some(67108864), grants: [], runs: [])),
 )

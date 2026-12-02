@@ -96,6 +96,7 @@ def generate(source, signer, launcher, compiler, output, host, run):
         path = output / "projects" / name / "hirsel.hcfg"
         path.write_text(f'pkg_v1.Package(name: "local/example", version: "1.0.0", min_hirsel: "0.4.4", charge: ChargeV1, '
                         'sources: [("src/main.hirsel", "main")], dependencies: [], '
+                        'tests: Some(Tests(sources: [], root_limit: Some(67108864), grants: [], runs: [])), '
                         f'toolchain: Some(ToolchainPin(request: "{version}", release: "{version}", '
                         f'record_sha256: "{record}")))\n', encoding="utf-8")
         if name == "pinned":
