@@ -34,6 +34,9 @@ if [[ -n "$HIRSEL_PUBLISH_ROUTE" ]]; then
   cp -- "$route_dir/${route##*/}" "$route_home/hirsel/config.hcfg"
 fi
 
+source_commit=$(git -C "$GITHUB_WORKSPACE" rev-parse --verify HEAD)
+args+=(--source-commit "$source_commit")
+
 status=0
 receipt=$("$HIRSEL_PUBLISH_BIN" "${args[@]}" </dev/null) || status=$?
 if [[ -n "$receipt" ]]; then

@@ -45,7 +45,7 @@ Publishing requires Hirsel `v0.4.4-pre` or later. Commit a compatible toolchain 
 | GitLab | `templates/gitlab-publish.yml` | `.gitlab-ci.yml` |
 | Forgejo | `templates/forgejo-publish.yml` | `.forgejo/workflows/hirsel-publish.yml` |
 
-Use `hirsel-lang/setup-hirsel/publish@v1` after checkout. The calling job needs `id-token: write` and a publisher grant for its repository ID, workflow path, and environment (`release` in the template). The action installs the toolchain selected by the project pin. Hirsel obtains the OIDC token for each signed intent and the action writes the JSON receipt or refusal to the job summary.
+Use `hirsel-lang/setup-hirsel/publish@v1` after checkout. The calling job needs `id-token: write` and a publisher grant for its repository ID, workflow path, and environment (`release` in the template). The action installs the toolchain selected by the project pin. The action records the checkout commit. Hirsel obtains the OIDC token for each signed intent and the action writes the JSON receipt or refusal to the job summary.
 
 | Publish input | Meaning |
 | --- | --- |

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+const sourceCommit = '1234567890123456789012345678901234567890';
 const script = fileURLToPath(new URL('../publish/publish.sh', import.meta.url));
 
 async function publishFixture(t: TestContext) {
@@ -19,6 +20,9 @@ async function publishFixture(t: TestContext) {
   const launcher = join(root, 'verified launcher');
   await mkdir(cwd, { recursive: true });
   await mkdir(runnerTemp);
+  const git = spawnSync('git', ['init', '--quiet', workspace], { encoding: 'utf8' });
+  assert.equal(git.status, 0, git.stderr);
+  await writeFile(join(workspace, '.git', 'HEAD'), sourceCommit + '\n');
   await writeFile(launcher, `#!/usr/bin/env node
 const fs = require('node:fs');
 const { env } = process;
@@ -67,7 +71,7 @@ test('publish passes the job identity and pinned route to Hirsel and records the
   });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(await readFile(f.calls, 'utf8')), {
-    args: ['publish', '--json', '--dry-run', '--workspace'],
+    args: ['publish', '--json', '--dry-run', '--workspace', '--source-commit', sourceCommit],
     cwd: f.cwd,
     route,
     oidc: [f.env.ACTIONS_ID_TOKEN_REQUEST_URL, f.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN],
@@ -82,7 +86,7 @@ test('publish propagates a refusal exit and preserves the refusal for the caller
   const refusal = '{"ok":false,"code":"pending-proof"}';
   const result = f.run({ FIXTURE_EXIT: '7', FIXTURE_RECEIPT: refusal });
   assert.equal(result.status, 7, result.stderr);
-  assert.deepEqual(JSON.parse(await readFile(f.calls, 'utf8')).args, ['publish', '--json']);
+  assert.deepEqual(JSON.parse(await readFile(f.calls, 'utf8')).args, ['publish', '--json', '--source-commit', sourceCommit]);
   assert.match(await readFile(f.summary, 'utf8'), /^    \{"ok":false,"code":"pending-proof"\}$/m);
 });
 
