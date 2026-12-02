@@ -55,6 +55,7 @@ def generate(source, signer, launcher, compiler, output, host, run):
         seed = sha256(("setup-hirsel public test key " + label).encode()).digest()
         der = output / (label + ".der")
         der.write_bytes(bytes.fromhex("302e020100300506032b657004220420") + seed)
+        der.chmod(0o600)
         pub = subprocess.check_output(["openssl", "pkey", "-in", der, "-inform", "DER", "-pubout", "-outform", "DER"])
         assert pub[:-32] == bytes.fromhex("302a300506032b6570032100")
         return der, pub[-32:]
