@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { invocationPaths } from '../src/invocation.ts';
-import { restorePackages } from '../src/packages.ts';
+import { exportPackages, restorePackages } from '../src/packages.ts';
 
 const record = 'a'.repeat(64);
 const key = '3f'.repeat(32);
@@ -20,14 +20,19 @@ function v2(result: Record<string, unknown>, envelope: Record<string, unknown> =
   });
 }
 
+function v2Archive(result: Record<string, unknown>, envelope: Record<string, unknown> = {}) {
+  return v2({ key, skip: null, workspace: 'b'.repeat(64), lock_sha256: 'c'.repeat(64), ...result }, {
+    command: 'vendor', contract: 'execute', outcome: { kind: 'Exported', effect: 'committed' }, ...envelope,
+  });
+}
+
 // The v0.4.4-pre reply: the same fields without an envelope.
 function bare(result: Record<string, unknown>) {
   return JSON.stringify({ schema: 1, key: null, skip: null, release_record_sha256: record,
     workspace: 'b'.repeat(64), lock_sha256: 'c'.repeat(64), ...result });
 }
 
-// Runs restorePackages against a launcher that prints `reply` and records its argv and selection.
-async function restoreWith(t: TestContext, reply: string) {
+async function launcherWith(t: TestContext, reply: string, archive?: string) {
   const root = await mkdtemp(join(tmpdir(), 'setup-hirsel-packages-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   for (const name of ['ACTIONS_CACHE_URL', 'ACTIONS_RESULTS_URL', 'ACTIONS_RUNTIME_TOKEN']) delete process.env[name];
@@ -35,13 +40,21 @@ async function restoreWith(t: TestContext, reply: string) {
   await mkdir(paths.bin);
   const calls = join(root, 'calls.json');
   await writeFile(paths.launcher, `#!${process.execPath}
-require('node:fs').writeFileSync(${JSON.stringify(calls)}, JSON.stringify({ argv: process.argv.slice(2), toolchain: process.env.HIRSEL_TOOLCHAIN }));
+const { writeFileSync } = require('node:fs');
+const argv = process.argv.slice(2);
+writeFileSync(${JSON.stringify(calls)}, JSON.stringify({ argv, toolchain: process.env.HIRSEL_TOOLCHAIN, offline: process.env.HIRSEL_OFFLINE }));
+const archive = ${JSON.stringify(archive)};
+if (archive !== undefined) writeFileSync(argv[argv.indexOf('--archive') + 1], archive);
 process.stdout.write(${JSON.stringify(reply + '\n')});
 `);
   await chmod(paths.launcher, 0o700);
-  const restored = await restorePackages(paths, root, record, true);
-  const call = JSON.parse(await readFile(calls, 'utf8'));
-  assert.deepEqual(call, { argv: ['vendor', 'info', '--json'], toolchain: `record:${record}` });
+  return { paths, readCall: async () => JSON.parse(await readFile(calls, 'utf8')) };
+}
+
+async function restoreWith(t: TestContext, reply: string) {
+  const { paths, readCall } = await launcherWith(t, reply);
+  const restored = await restorePackages(paths, paths.directory, record, true);
+  assert.deepEqual(await readCall(), { argv: ['vendor', 'info', '--json'], toolchain: `record:${record}`, offline: '1' });
   return restored;
 }
 
@@ -80,5 +93,46 @@ test('vendor info replies outside the contract are refused, never read as a skip
     '[]',
   ]) {
     await assert.rejects(restoreWith(t, reply), /unexpected Hirsel vendor info response/, reply);
+  }
+});
+
+test('vendor archive accepts v2 and v0.4.4-pre replies for the selected closure', async (t) => {
+  for (const reply of [v2Archive({}), bare({ key })]) {
+    const { paths, readCall } = await launcherWith(t, reply, 'fixture archive');
+    await exportPackages(paths, paths.directory, record, { key, hit: false });
+    const { argv, toolchain, offline } = await readCall();
+    const file = argv[2];
+    assert.deepEqual(argv, ['vendor', '--archive', file, '--package-store', paths.packageStore]);
+    assert.equal(toolchain, `record:${record}`);
+    assert.equal(offline, '1');
+    assert.equal(await readFile(file, 'utf8'), 'fixture archive');
+  }
+});
+
+test('vendor archive uses the v2 result key to decide whether to save', async (t) => {
+  const otherKey = '9a'.repeat(32);
+  const changed = await launcherWith(t, v2Archive({ key: otherKey }, { key, skip: null }));
+  await exportPackages(changed.paths, changed.paths.directory, record, { key, hit: false });
+
+  const matching = await launcherWith(t, v2Archive({}, { key: otherKey, skip: null }));
+  await assert.rejects(exportPackages(matching.paths, matching.paths.directory, record, { key, hit: false }),
+    /cache export did not produce a single regular bundle/);
+});
+
+test('malformed vendor archive replies cannot select a cache key', async (t) => {
+  for (const reply of [
+    v2Archive({}, { v: 3, key, skip: null }),
+    v2Archive({}, { v: undefined }),
+    v2Archive({}, { command: 'vendor info' }),
+    v2Archive({}, { exit: 2 }),
+    v2Archive({}, { error: { code: 'internal' } }),
+    v2Archive({}, { result: null }),
+    v2Archive({ key: 'short' }, { key, skip: null }),
+    bare({ key, skip: 'no-lock' }),
+    'null',
+  ]) {
+    const { paths } = await launcherWith(t, reply, 'fixture archive');
+    await assert.rejects(exportPackages(paths, paths.directory, record, { key, hit: false }),
+      /unexpected Hirsel vendor info response/, reply);
   }
 });

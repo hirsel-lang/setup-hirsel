@@ -11,7 +11,7 @@ type Paths = ReturnType<typeof invocationPaths>;
 
 type PackageInfo = { key: string; skip: null } | { key: null; skip: 'no-lock' | 'no-workspace' };
 
-// The closure archive's key fields, as `vendor --archive` prints them.
+// The package closure's key fields, shared by vendor info and archive export.
 function packageInfo(value: unknown): PackageInfo {
   const { key, skip } = (value ?? {}) as Record<string, unknown>;
   if (typeof key === 'string' && /^[0-9a-f]{64}$/.test(key) && skip === null) return { key, skip };
@@ -19,13 +19,13 @@ function packageInfo(value: unknown): PackageInfo {
   throw new Error('unexpected Hirsel vendor info response');
 }
 
-// `vendor info --json` answers in the CLI JSON v2 envelope from v0.4.6-pre on; the
-// key fields are in `result`. v0.4.4-pre prints the bare object.
+// The CLI JSON v2 envelope puts the key fields in `result`.
+// v0.4.4-pre prints the bare object for both commands.
 // Drop the bare form when the self-test stops qualifying v0.4.4-pre.
-export function vendorInfo(text: string): PackageInfo {
+export function vendorInfo(text: string, command: 'vendor info' | 'vendor' = 'vendor info'): PackageInfo {
   const reply = JSON.parse(text);
   if (reply?.v === undefined) return packageInfo(reply);
-  if (reply.v !== 2 || reply.command !== 'vendor info' || reply.exit !== 0 || reply.error !== null) {
+  if (reply.v !== 2 || reply.command !== command || reply.exit !== 0 || reply.error !== null) {
     throw new Error('unexpected Hirsel vendor info response');
   }
   return packageInfo(reply.result);
@@ -59,7 +59,7 @@ export async function exportPackages(paths: Paths, cwd: string, record: string, 
   const file = await cacheStage(paths.directory);
   const env = launcherEnvironment(paths, true, record);
   const received = await invoke(paths.launcher, ['vendor', '--archive', file, '--package-store', paths.packageStore], cwd, env);
-  const keyInfo = packageInfo(JSON.parse(received));
+  const keyInfo = vendorInfo(received, 'vendor');
   if (keyInfo.key === selected.key) await saveBundle(file, prefix + keyInfo.key);
   else info('Skipping Hirsel package cache save: the selected workspace or lock changed during the job.');
 }
