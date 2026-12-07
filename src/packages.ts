@@ -11,13 +11,29 @@ type Paths = ReturnType<typeof invocationPaths>;
 
 type PackageInfo = { key: string; skip: null } | { key: null; skip: 'no-lock' | 'no-workspace' };
 
-function packageInfo(text: string): PackageInfo {
-  return JSON.parse(text);
+// The closure archive's key fields, as `vendor --archive` prints them.
+function packageInfo(value: unknown): PackageInfo {
+  const { key, skip } = (value ?? {}) as Record<string, unknown>;
+  if (typeof key === 'string' && /^[0-9a-f]{64}$/.test(key) && skip === null) return { key, skip };
+  if (key === null && (skip === 'no-lock' || skip === 'no-workspace')) return { key, skip };
+  throw new Error('unexpected Hirsel vendor info response');
+}
+
+// `vendor info --json` answers in the CLI JSON v2 envelope from v0.4.6-pre on; the
+// key fields are in `result`. v0.4.4-pre prints the bare object.
+// Drop the bare form when the self-test stops qualifying v0.4.4-pre.
+export function vendorInfo(text: string): PackageInfo {
+  const reply = JSON.parse(text);
+  if (reply?.v === undefined) return packageInfo(reply);
+  if (reply.v !== 2 || reply.command !== 'vendor info' || reply.exit !== 0 || reply.error !== null) {
+    throw new Error('unexpected Hirsel vendor info response');
+  }
+  return packageInfo(reply.result);
 }
 
 export async function restorePackages(paths: Paths, cwd: string, record: string, offline: boolean): Promise<PackageCache | undefined> {
   const env = launcherEnvironment(paths, offline, record);
-  const keyInfo = packageInfo(await invoke(paths.launcher, ['vendor', 'info', '--json'], cwd, env));
+  const keyInfo = vendorInfo(await invoke(paths.launcher, ['vendor', 'info', '--json'], cwd, env));
   if (keyInfo.key === null) {
     info(`Skipping Hirsel package cache: ${keyInfo.skip === 'no-lock' ? 'workspace has no package lock' : 'no workspace found'}.`);
     return undefined;
@@ -43,7 +59,7 @@ export async function exportPackages(paths: Paths, cwd: string, record: string, 
   const file = await cacheStage(paths.directory);
   const env = launcherEnvironment(paths, true, record);
   const received = await invoke(paths.launcher, ['vendor', '--archive', file, '--package-store', paths.packageStore], cwd, env);
-  const keyInfo = packageInfo(received);
+  const keyInfo = packageInfo(JSON.parse(received));
   if (keyInfo.key === selected.key) await saveBundle(file, prefix + keyInfo.key);
   else info('Skipping Hirsel package cache save: the selected workspace or lock changed during the job.');
 }
