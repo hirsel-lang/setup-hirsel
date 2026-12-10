@@ -25,7 +25,7 @@ def generate(source, signer, launcher, compiler, output, host, run):
 
     # Keep the distribution fixture's fake version probes. Every compiler
     # operation under qualification runs the real compiler inside the archive.
-    marker = 'elif sys.argv[1:2] in (["serve"], ["build"])'
+    marker = 'elif sys.argv[1:2] in (["serve"], ["build"], ["check"])'
     replacement = 'elif sys.argv[1:2] in (["check"], ["lock"], ["test"], ["vendor"])'
     if fixture.COMPILER.count(marker) != 1:
         raise ValueError("the upstream fixture compiler delegation changed")
