@@ -82,7 +82,7 @@ def generate(source, signer, launcher, compiler, output, host, run):
         archive = assets / f"hirsel-{tag}-{host}.tar.gz"
         digest = sha256(archive.read_bytes()).hexdigest()
         write_json(payload, {
-            "schema": 2, "tag": tag, "commit": "0" * 40,
+            "schema": 3, "tag": tag, "commit": "0" * 40,
             "published_at": 1_700_000_000, "class": "pre" if "-" in version else "stable",
             "sums_sha256": sha256(sums).hexdigest(), "hosts": [{
                 "host": host, "name": archive.name, "size": archive.stat().st_size,
