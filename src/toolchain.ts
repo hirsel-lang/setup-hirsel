@@ -39,12 +39,12 @@ async function setupCommand(launcher: Launcher, command: 'resolve' | 'install', 
     if (!(error instanceof LauncherError)) throw error;
     let failure;
     try { failure = JSON.parse(error.stdout); } catch { throw error; }
-    if (failure.v !== 1 || failure.command !== name || failure.exit !== error.exit ||
-      typeof failure.error?.code !== 'string' || typeof failure.error.detail !== 'string') throw error;
-    throw new ToolchainRefusal(failure.error.code, failure.error.detail, failure.error.field);
+    if (failure.v !== 2 || failure.command !== name || failure.exit !== error.exit ||
+      typeof failure.error?.code !== 'string' || typeof failure.error.message !== 'string') throw error;
+    throw new ToolchainRefusal(failure.error.code, failure.error.message, failure.error.field);
   }
   const envelope = JSON.parse(stdout);
-  if (envelope.v !== 1 || envelope.command !== name || envelope.exit !== 0 || envelope.error !== null) {
+  if (envelope.v !== 2 || envelope.command !== name || envelope.exit !== 0 || envelope.error !== null) {
     throw new Error('unexpected launcher response');
   }
   return envelope.result;
@@ -79,5 +79,5 @@ export async function installToolchain(launcher: Launcher, config: Config, decis
 }
 
 export function corruptArchive(error: unknown): boolean {
-  return error instanceof ToolchainRefusal && error.code === 'IntegrityFailure' && error.field === 'archive';
+  return error instanceof ToolchainRefusal && error.code === 'integrity_failure' && error.field === 'archive';
 }
