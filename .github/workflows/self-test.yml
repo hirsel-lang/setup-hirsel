@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 env:
-  HIRSEL_TEST_VERSION: v0.4.4-pre
+  HIRSEL_TEST_VERSION: v0.5.0-pre
 concurrency:
   group: self-test-${{ github.ref }}
   cancel-in-progress: true
