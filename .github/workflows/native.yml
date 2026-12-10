@@ -60,7 +60,7 @@ jobs:
             printf -- '-isysroot\n%s\n' "$(xcrun --sdk macosx --show-sdk-path)" > "$llvm/bin/clang.cfg"
           fi
           export RUSTFLAGS="-C link-arg=-Wl,-rpath,$llvm/lib"
-          cargo build --locked -j 4 --profile checked -p hirsel-distribution -p hirsel-cli \
+          cargo build --locked -j 4 --profile checked -p hirsel-distribution -p hirsel-cli-bin \
             --bin hirsel-release --example fault-worker --bin hirsel
           cargo rustc --locked --profile checked -p hirsel-core-rt --lib --features standalone \
             --crate-type staticlib -- -C relocation-model=pic
