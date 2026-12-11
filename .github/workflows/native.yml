@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           repository: hirsel-lang/hirsel
-          ref: ffe7a2ea2b530c00697ead4ebb5110a3dcad6b2a # v0.5.0-pre source plus the Darwin launcher fix
+          ref: e2aff5d2f1eb15f2abdea7015b2db15b5192bc1a # v0.5.1-pre source plus the Darwin launcher fix
           path: hirsel-source
           persist-credentials: false
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
